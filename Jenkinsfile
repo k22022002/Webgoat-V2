@@ -156,7 +156,6 @@ pipeline {
 
                     withCredentials([string(credentialsId: 'seeker-agent-token', variable: 'SEEKER_ACCESS_TOKEN')]) {
                         sh """
-                            export SEEKER_ACCESS_TOKEN=${SEEKER_ACCESS_TOKEN}
 			    nohup java \
     -Dfile.encoding=UTF-8 \
     -Duser.timezone=${TZ} \
