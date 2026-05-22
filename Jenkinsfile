@@ -59,7 +59,7 @@ pipeline {
                                 --blackduck.api.token="\$BLACKDUCK_API_TOKEN" \\
                                 --blackduck.trust.cert=true \\
                                 --detect.project.name="${SEEKER_PROJECT_KEY}" \\
-                                --detect.project.version.name=  "${COMMON_VERSION}" \\
+                                --detect.project.version.name="${COMMON_VERSION}" \\
                                 --detect.excluded.detector.types=GIT \\
                                 --detect.tools=DETECTOR,SIGNATURE_SCAN
                         """
