@@ -155,22 +155,22 @@ pipeline {
                     """
 
                     withCredentials([string(credentialsId: 'seeker-agent-token', variable: 'SEEKER_ACCESS_TOKEN')]) {
-                        sh """
-			    nohup java \
-    -Dfile.encoding=UTF-8 \
-    -Duser.timezone=${TZ} \
-    --add-opens java.base/java.lang=ALL-UNNAMED \
-    -Xmx2g \
-    -javaagent:${WORKSPACE}/seeker/seeker-agent.jar \
-    -Dseeker.server.url=${SEEKER_SERVER_URL} \
-    -Dseeker.project.key=${SEEKER_PROJECT_KEY} \
-    -Dseeker.project.version=${COMMON_VERSION} \
-    -Dseeker.agent.accessToken=${SEEKER_ACCESS_TOKEN} \  
-    -jar ${env.WEBGOAT_JAR} \
-    --server.address=0.0.0.0 \
-    --webgoat.port=${TEST_PORT} \
-    --webwolf.port=${WOLF_TEST_PORT} \
-    > app_webgoat_test.log 2>&1 < /dev/null &
+		    sh """
+                            nohup java \\
+                                -Dfile.encoding=UTF-8 \\
+                                -Duser.timezone=${TZ} \\
+                                --add-opens java.base/java.lang=ALL-UNNAMED \\
+                                -Xmx2g \\
+                                -javaagent:${WORKSPACE}/seeker/seeker-agent.jar \\
+                                -Dseeker.server.url=${SEEKER_SERVER_URL} \\
+                                -Dseeker.project.key=${SEEKER_PROJECT_KEY} \\
+                                -Dseeker.project.version=${COMMON_VERSION} \\
+                                -Dseeker.agent.accessToken=${SEEKER_ACCESS_TOKEN} \\
+                                -jar ${env.WEBGOAT_JAR} \\
+                                --server.address=0.0.0.0 \\
+                                --webgoat.port=${TEST_PORT} \\
+                                --webwolf.port=${WOLF_TEST_PORT} \\
+                                > app_webgoat_test.log 2>&1 < /dev/null &
                         """
                     }
                 }
