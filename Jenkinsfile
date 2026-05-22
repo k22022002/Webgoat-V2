@@ -59,7 +59,7 @@ pipeline {
                                 --blackduck.api.token="\$BLACKDUCK_API_TOKEN" \\
                                 --blackduck.trust.cert=true \\
                                 --detect.project.name="${SEEKER_PROJECT_KEY}" \\
-                                --detect.project.version.name="Build-${env.BUILD_NUMBER}" \\
+                                --detect.project.version.name=  "${COMMON_VERSION}" \\
                                 --detect.excluded.detector.types=GIT \\
                                 --detect.tools=DETECTOR,SIGNATURE_SCAN
                         """
@@ -79,10 +79,9 @@ pipeline {
                 withCredentials([usernamePassword(credentialsId: 'coverity-credentials', usernameVariable: 'COV_USER', passwordVariable: 'COV_PASS')]) {
                     script {
                         echo '--- [Step] Synopsys Coverity SAST ---'
-                        def buildVer = "1.0.${env.BUILD_NUMBER}"
+			
                         def covBin = "/home/ubuntu/cov-analysis-linux64-2025.9.2/bin"
                         def covUrl = "http://192.168.12.191:8081"
-
                         sh "rm -rf idir coverity-report coverity_results.json"
                         sh "${covBin}/coverity capture --project-dir . --dir idir"
                         sh "${covBin}/cov-analyze --dir idir --all --webapp-security --strip-path \$(pwd)"
@@ -92,7 +91,7 @@ pipeline {
                                 --url ${covUrl} \\
                                 --stream wedgoat-v2-stream \\
                                 --user \$COV_USER --password \$COV_PASS \\
-                                --version "${buildVer}" \\
+                                --version "${COMMON_VERSION}" \\
                                 --description "WebGoat Build ${env.BUILD_NUMBER}" 
                         """
                         
@@ -158,19 +157,21 @@ pipeline {
                     withCredentials([string(credentialsId: 'seeker-agent-token', variable: 'SEEKER_ACCESS_TOKEN')]) {
                         sh """
                             export SEEKER_ACCESS_TOKEN=${SEEKER_ACCESS_TOKEN}
-                            nohup java \\
-                                -Dfile.encoding=UTF-8 \\
-                                -Duser.timezone=${TZ} \\
-                                --add-opens java.base/java.lang=ALL-UNNAMED \\
-                                -Xmx2g \\
-                                -javaagent:${WORKSPACE}/seeker/seeker-agent.jar \\
-                                -Dseeker.server.url=${SEEKER_SERVER_URL} \\
-                                -Dseeker.project.key=${SEEKER_PROJECT_KEY} \\
-                                -jar ${env.WEBGOAT_JAR} \\
-                                --server.address=0.0.0.0 \\
-                                --webgoat.port=${TEST_PORT} \\
-                                --webwolf.port=${WOLF_TEST_PORT} \\
-                                > app_webgoat_test.log 2>&1 < /dev/null &
+			    nohup java \
+    -Dfile.encoding=UTF-8 \
+    -Duser.timezone=${TZ} \
+    --add-opens java.base/java.lang=ALL-UNNAMED \
+    -Xmx2g \
+    -javaagent:${WORKSPACE}/seeker/seeker-agent.jar \
+    -Dseeker.server.url=${SEEKER_SERVER_URL} \
+    -Dseeker.project.key=${SEEKER_PROJECT_KEY} \
+    -Dseeker.project.version=${COMMON_VERSION} \
+    -Dseeker.agent.accessToken=${SEEKER_ACCESS_TOKEN} \  
+    -jar ${env.WEBGOAT_JAR} \
+    --server.address=0.0.0.0 \
+    --webgoat.port=${TEST_PORT} \
+    --webwolf.port=${WOLF_TEST_PORT} \
+    > app_webgoat_test.log 2>&1 < /dev/null &
                         """
                     }
                 }
@@ -285,25 +286,28 @@ pipeline {
            
                         chmod -R 777 ${deployDir}/webgoat-data ${deployDir}/webwolf-data
                     """
+		    withCredentials([string(credentialsId: 'seeker-agent-token', variable: 'SEEKER_ACCESS_TOKEN')]) {
+    sh """
+        # 1. Đảm bảo Jenkins không can thiệp tắt ứng dụng sau khi kết thúc build
+        export JENKINS_NODE_COOKIE=dontKillMe
 
-                    withCredentials([string(credentialsId: 'seeker-agent-token', variable: 'SEEKER_ACCESS_TOKEN')]) {
-                        sh """
-                            export SEEKER_ACCESS_TOKEN=${SEEKER_ACCESS_TOKEN}
-                            nohup java -Xmx2g \\
-                                -Dfile.encoding=UTF-8 \\
-                                -Duser.timezone=${TZ} \\
-                                -javaagent:${deployDir}/seeker/seeker-agent.jar \\
-                                -Dseeker.server.url=${SEEKER_SERVER_URL} \\
-                                -Dseeker.project.key=${SEEKER_PROJECT_KEY} \\
-                                -jar ${deployDir}/webgoat-app.jar \\
-                                --server.address=0.0.0.0 \\
-                                --webgoat.port=${PROD_PORT} \\
-                                --webwolf.port=${WOLF_PROD_PORT} \\
-                                --webwolf.address=0.0.0.0 \\
-                                --webgoat.server.directory=${deployDir}/webgoat-data \\
-                                --webwolf.server.directory=${deployDir}/webwolf-data \\
-                                > ${deployDir}/app_webgoat_prod.log 2>&1 < /dev/null &
-                        """
+        nohup java -Xmx2g \\
+            -Dfile.encoding=UTF-8 \\
+            -Duser.timezone=${TZ} \\
+            -javaagent:${deployDir}/seeker/seeker-agent.jar \\
+            -Dseeker.server.url=${SEEKER_SERVER_URL} \\
+            -Dseeker.project.key=${SEEKER_PROJECT_KEY} \\
+            -Dseeker.project.version=${COMMON_VERSION} \\
+            -Dseeker.agent.accessToken=${SEEKER_ACCESS_TOKEN} \\
+            -jar ${deployDir}/webgoat-app.jar \\
+            --server.address=0.0.0.0 \\
+            --webgoat.port=${PROD_PORT} \\
+            --webwolf.port=${WOLF_PROD_PORT} \\
+            --webwolf.address=0.0.0.0 \\
+            --webgoat.server.directory=${deployDir}/webgoat-data \\
+            --webwolf.server.directory=${deployDir}/webwolf-data \\
+            > ${deployDir}/app_webgoat_prod.log 2>&1 < /dev/null &
+    """
                     }
 
                     echo "Waiting for Production WebGoat & WebWolf to initialize..."
