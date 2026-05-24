@@ -34,7 +34,7 @@ public class SqlInjectionLesson3 implements AssignmentEndpoint {
   }
 
 // 1. Endpoint giờ chỉ nhận dữ liệu cụ thể, không nhận nguyên câu lệnh SQL
-  @PostMapping("/SqlInjection/attack3_secure")
+  @PostMapping("/SqlInjection/attack3")
   @ResponseBody
   public AttackResult completed(@RequestParam String newDepartment, @RequestParam String lastName) {
     return secureQuery(newDepartment, lastName);
