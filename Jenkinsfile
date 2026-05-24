@@ -14,8 +14,16 @@ pipeline {
         PROD_PORT = "8100"
         WOLF_PROD_PORT = "9093"
         
-        SEEKER_SERVER_URL  = "http://192.168.12.190:8082"
+        SEEKER_SERVER_URL  = "http://192.168.12.190:8082" 
         SEEKER_PROJECT_KEY = "wedgoat-v2"
+        
+        // =================================================================
+        // Cấu hình kết nối SRM sang Project ID = 3
+        // =================================================================
+        SRM_SERVER_URL     = "http://192.168.12.190:6060/srm"
+        SRM_PROJECT_ID     = "3"
+        COMMON_VERSION     = "Build-${env.BUILD_NUMBER}"
+        // =================================================================
      
         JENKINS_NODE_COOKIE = "dontKillMe"
         TZ = "Asia/Ho_Chi_Minh"
@@ -28,8 +36,8 @@ pipeline {
                     echo "[Build] Compiling latest WebGoat..."
                     sh "chmod +x mvnw"
                     sh "./mvnw clean package -DskipTests -Dmaven.test.skip=true -DskipITs -Dprocess.skip=true"
-                    
-                    // Tối ưu: Tìm và lưu đường dẫn JAR 1 lần duy nhất, tái sử dụng cho toàn Pipeline
+    
+                    // Tìm và lưu đường dẫn JAR
                     env.WEBGOAT_JAR = sh(script: 'find . -type f -name "webgoat-*.jar" | grep -v "original" | grep -v "webwolf" | grep -v "deploy_prod" | head -n 1', returnStdout: true).trim()
                     if (!env.WEBGOAT_JAR) error "❌ ERROR: No compiled JAR file found!"
                     echo "✅ Found JAR for Pipeline: ${env.WEBGOAT_JAR}"
@@ -37,23 +45,23 @@ pipeline {
             }
         }
 
-        stage('2. Black Duck SCA & Binary Analysis (BDBA)') {
+        stage('2. Black Duck SCA') {
             steps {
                 script {
-                    echo "[SCA & BDBA] Running Open Source and Binary Analysis..."
+                    // ĐÃ XÓA: BINARY_SCAN
+                    echo "[SCA] Running Open Source Vulnerability Analysis..."
                     withCredentials([string(credentialsId: 'blackduck-api-token', variable: 'BLACKDUCK_API_TOKEN')]) {
                         sh """
                             curl -k -SL -O https://detect.blackduck.com/detect10.sh && chmod +x detect10.sh
                     
-                            ./detect10.sh \
-                                --blackduck.url="https://192.168.12.204" \
-                                --blackduck.api.token="\$BLACKDUCK_API_TOKEN" \
-                                --blackduck.trust.cert=true \
-                                --detect.project.name="${SEEKER_PROJECT_KEY}" \
-                                --detect.project.version.name="Build-${env.BUILD_NUMBER}" \
-                                --detect.excluded.detector.types=GIT \
-                                --detect.binary.scan.file.path="${env.WEBGOAT_JAR}" \
-                                --detect.tools=DETECTOR,SIGNATURE_SCAN,BINARY_SCAN
+                            ./detect10.sh \\
+                                --blackduck.url="https://192.168.12.204" \\
+                                --blackduck.api.token="\$BLACKDUCK_API_TOKEN" \\
+                                --blackduck.trust.cert=true \\
+                                --detect.project.name="${SEEKER_PROJECT_KEY}" \\
+                                --detect.project.version.name="${COMMON_VERSION}" \\
+                                --detect.excluded.detector.types=GIT \\
+                                --detect.tools=DETECTOR,SIGNATURE_SCAN
                         """
                     }
                 }
@@ -71,22 +79,20 @@ pipeline {
                 withCredentials([usernamePassword(credentialsId: 'coverity-credentials', usernameVariable: 'COV_USER', passwordVariable: 'COV_PASS')]) {
                     script {
                         echo '--- [Step] Synopsys Coverity SAST ---'
-                        def buildVer = "1.0.${env.BUILD_NUMBER}"
+			
                         def covBin = "/home/ubuntu/cov-analysis-linux64-2025.9.2/bin"
                         def covUrl = "http://192.168.12.191:8081"
-
                         sh "rm -rf idir coverity-report coverity_results.json"
-               
                         sh "${covBin}/coverity capture --project-dir . --dir idir"
                         sh "${covBin}/cov-analyze --dir idir --all --webapp-security --strip-path \$(pwd)"
 
                         sh """
                             ${covBin}/cov-commit-defects --dir idir \\
-                            --url ${covUrl} \\
-                            --stream wedgoat-v2-stream \\
-                            --user \$COV_USER --password \$COV_PASS \\
-                            --version "${buildVer}" \\
-                            --description "WebGoat Build ${env.BUILD_NUMBER}" 
+                                --url ${covUrl} \\
+                                --stream wedgoat-v2-stream \\
+                                --user \$COV_USER --password \$COV_PASS \\
+                                --version "${COMMON_VERSION}" \\
+                                --description "WebGoat Build ${env.BUILD_NUMBER}" 
                         """
                         
                         sh "${covBin}/cov-format-errors --dir idir --html-output coverity-report"
@@ -99,10 +105,13 @@ pipeline {
             }
         }
         
-        stage('3. Build & Scan Docker Image') {
+        // =================================================================
+        // ĐỂ LẠI THEO YÊU CẦU: Chỉ giữ lại phần Build Docker Image, ĐÃ XÓA CONTAINER SCAN
+        // =================================================================
+        stage('3. Build Docker Image') {
             steps {
                 script {
-                    echo "[Docker] Building and Scanning Docker Image..."
+                    echo "[Docker] Building Docker Image..."
                     sh """
                         echo "FROM eclipse-temurin:17-jre-alpine" > Dockerfile
                         echo "COPY ${env.WEBGOAT_JAR} /app/webgoat.jar" >> Dockerfile
@@ -110,32 +119,12 @@ pipeline {
                         echo "ENTRYPOINT [\\"java\\", \\"-jar\\", \\"/app/webgoat.jar\\"]" >> Dockerfile
                         
                         docker build -t wedgoat-docker-demo-v2:latest . 
-                        docker save -o wedgoat-v2-docker.tar wedgoat-docker-demo-v2:latest 
-                        chmod 777 wedgoat-v2-docker.tar 
-                        docker rmi wedgoat-docker-demo-v2:latest || true
+                        rm -f Dockerfile
                     """
-                    
-                    withCredentials([string(credentialsId: 'blackduck-api-token', variable: 'BLACKDUCK_API_TOKEN')]) {
-                        sh """
-                            ./detect10.sh \
-                                --blackduck.url="https://192.168.12.204" \
-                                --blackduck.api.token="\$BLACKDUCK_API_TOKEN" \
-                                --blackduck.trust.cert=true \
-                                --detect.project.name="${SEEKER_PROJECT_KEY}-docker" \
-                                --detect.project.version.name="Build-${env.BUILD_NUMBER}" \
-                                --detect.excluded.detector.types=GIT \
-                                --detect.container.scan.file.path="wedgoat-v2-docker.tar" \
-                                --detect.tools=CONTAINER_SCAN
-                        """
-                    }
-                    
-                    sh "rm -f wedgoat-v2-docker.tar Dockerfile"
-                    
-                    // Tối ưu: Dọn dẹp file rác ngay sau khi quét xong
-                    sh "rm -f webgoat-docker.tar Dockerfile"
                 }
             }
         }
+        // =================================================================
         
         stage('4. Setup Seeker Agent') {
             steps {
@@ -166,8 +155,7 @@ pipeline {
                     """
 
                     withCredentials([string(credentialsId: 'seeker-agent-token', variable: 'SEEKER_ACCESS_TOKEN')]) {
-                        sh """
-                            export SEEKER_ACCESS_TOKEN=${SEEKER_ACCESS_TOKEN}
+		    sh """
                             nohup java \\
                                 -Dfile.encoding=UTF-8 \\
                                 -Duser.timezone=${TZ} \\
@@ -176,6 +164,8 @@ pipeline {
                                 -javaagent:${WORKSPACE}/seeker/seeker-agent.jar \\
                                 -Dseeker.server.url=${SEEKER_SERVER_URL} \\
                                 -Dseeker.project.key=${SEEKER_PROJECT_KEY} \\
+                                -Dseeker.project.version=${COMMON_VERSION} \\
+                                -Dseeker.agent.accessToken=${SEEKER_ACCESS_TOKEN} \\
                                 -jar ${env.WEBGOAT_JAR} \\
                                 --server.address=0.0.0.0 \\
                                 --webgoat.port=${TEST_PORT} \\
@@ -192,7 +182,7 @@ pipeline {
                 script {
                     echo "[Check] Waiting for Services..."
                     boolean isReady = false
-                 
+                    
                     for (int i = 1; i <= 60; i++) { 
                         def statusGoat = sh(script: "curl -s -L -o /dev/null -w '%{http_code}' http://127.0.0.1:${TEST_PORT}/WebGoat/login || echo '000'", returnStdout: true).trim()
                         def statusWolf = sh(script: "curl -s -L -o /dev/null -w '%{http_code}' http://127.0.0.1:${WOLF_TEST_PORT}/WebWolf/login || echo '000'", returnStdout: true).trim()
@@ -206,7 +196,6 @@ pipeline {
                     }
 
                     if (!isReady) error "Timeout: Services did not start."
-
                     echo "[Traffic] Executing Basic Register & Login Test..."
                     sh """
                         # Test Register
@@ -249,8 +238,7 @@ pipeline {
                             ).trim()
 
                             def jsonResult = new groovy.json.JsonSlurper().parseText(response)
-                            def vulnList = (jsonResult instanceof List) ? jsonResult : 
-                                           (jsonResult.content ?: jsonResult.vulnerabilities ?: [])
+                            def vulnList = (jsonResult instanceof List) ? jsonResult : (jsonResult.content ?: jsonResult.vulnerabilities ?: [])
                             
                             int criticalCount = 0, highCount = 0
                             def failReasons = []
@@ -294,33 +282,36 @@ pipeline {
 
                         cp ${env.WEBGOAT_JAR} ${deployDir}/webgoat-app.jar
                         cp -r seeker/* ${deployDir}/seeker/
-                        
+           
                         chmod -R 777 ${deployDir}/webgoat-data ${deployDir}/webwolf-data
                     """
+		    withCredentials([string(credentialsId: 'seeker-agent-token', variable: 'SEEKER_ACCESS_TOKEN')]) {
+    sh """
+        # 1. Đảm bảo Jenkins không can thiệp tắt ứng dụng sau khi kết thúc build
+        export JENKINS_NODE_COOKIE=dontKillMe
 
-                    withCredentials([string(credentialsId: 'seeker-agent-token', variable: 'SEEKER_ACCESS_TOKEN')]) {
-                        sh """
-                            export SEEKER_ACCESS_TOKEN=${SEEKER_ACCESS_TOKEN}
-                            nohup java -Xmx2g \\
-                                -Dfile.encoding=UTF-8 \\
-                                -Duser.timezone=${TZ} \\
-                                -javaagent:${deployDir}/seeker/seeker-agent.jar \\
-                                -Dseeker.server.url=${SEEKER_SERVER_URL} \\
-                                -Dseeker.project.key=${SEEKER_PROJECT_KEY} \\
-                                -jar ${deployDir}/webgoat-app.jar \\
-                                --server.address=0.0.0.0 \\
-                                --webgoat.port=${PROD_PORT} \\
-                                --webwolf.port=${WOLF_PROD_PORT} \\
-                                --webwolf.address=0.0.0.0 \\
-                                --webgoat.server.directory=${deployDir}/webgoat-data \\
-                                --webwolf.server.directory=${deployDir}/webwolf-data \\
-                                > ${deployDir}/app_webgoat_prod.log 2>&1 < /dev/null &
-                        """
+        nohup java -Xmx2g \\
+            -Dfile.encoding=UTF-8 \\
+            -Duser.timezone=${TZ} \\
+            -javaagent:${deployDir}/seeker/seeker-agent.jar \\
+            -Dseeker.server.url=${SEEKER_SERVER_URL} \\
+            -Dseeker.project.key=${SEEKER_PROJECT_KEY} \\
+            -Dseeker.project.version=${COMMON_VERSION} \\
+            -Dseeker.agent.accessToken=${SEEKER_ACCESS_TOKEN} \\
+            -jar ${deployDir}/webgoat-app.jar \\
+            --server.address=0.0.0.0 \\
+            --webgoat.port=${PROD_PORT} \\
+            --webwolf.port=${WOLF_PROD_PORT} \\
+            --webwolf.address=0.0.0.0 \\
+            --webgoat.server.directory=${deployDir}/webgoat-data \\
+            --webwolf.server.directory=${deployDir}/webwolf-data \\
+            > ${deployDir}/app_webgoat_prod.log 2>&1 < /dev/null &
+    """
                     }
 
                     echo "Waiting for Production WebGoat & WebWolf to initialize..."
                     boolean prodReady = false
-          
+                    
                     for (int i = 1; i <= 60; i++) {
                         def gStatus = sh(script: "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:${PROD_PORT}/WebGoat/login || echo '000'", returnStdout: true).trim()
                         def wStatus = sh(script: "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:${WOLF_PROD_PORT}/WebWolf/login || echo '000'", returnStdout: true).trim()
@@ -345,6 +336,43 @@ pipeline {
                 } 
             } 
         } 
+
+        stage('9. Trigger SRM Tool Connectors & Versioning') {
+            steps {
+                script {
+                    echo "[SRM] Đang thực hiện quy trình kích hoạt và gắn nhãn phiên bản chuẩn cho Project 3..."
+                    
+                    withCredentials([string(credentialsId: 'srm-api-token', variable: 'SRM_API_TOKEN')]) {
+                        sh """
+                            # Bước 1: Khởi tạo đợt nạp dữ liệu để lấy Prep ID
+                            RESPONSE=\$(curl -k -X POST "${SRM_SERVER_URL}/api/analysis-prep" \\
+                                 -H "API-Key: \$SRM_API_TOKEN" \\
+                                 -H "Content-Type: application/json" \\
+                                 -d '{"projectId": ${SRM_PROJECT_ID}}')
+                            
+                            PREP_ID=\$(echo "\$RESPONSE" | grep -o '"prepId":"[^"]*"' | cut -d':' -f2 | tr -d '"')
+                            echo "✅ Có mã Prep ID thành công: \$PREP_ID"
+                            
+                            # Bước 2: Kích hoạt chạy các Connectors ngầm (Lệnh này trả về analysisId)
+                            RUN_RESPONSE=\$(curl -k -X POST "${SRM_SERVER_URL}/api/analysis-prep/\$PREP_ID/analyze" \\
+                                 -H "API-Key: \$SRM_API_TOKEN" \\
+                                 -H "Content-Type: application/json")
+                            
+                            ANALYSIS_ID=\$(echo "\$RUN_RESPONSE" | grep -o '"analysisId":[0-9]*' | cut -d':' -f2)
+                            echo "✅ Đã tạo lượt phân tích số: \$ANALYSIS_ID"
+                            
+                            # Bước 3: Gọi API chính thức áp tên phiên bản vào bộ lọc của Project ID 3
+                            curl -k -X PUT "${SRM_SERVER_URL}/api/analyses/\$ANALYSIS_ID/metadata" \\
+                                 -H "API-Key: \$SRM_API_TOKEN" \\
+                                 -H "Content-Type: application/json" \\
+                                 -d '{"versionName": "${COMMON_VERSION}", "tags": ["${COMMON_VERSION}"]}'
+                            
+                            echo "🚀 Pipeline hoàn tất! Đã đồng bộ nhãn ${COMMON_VERSION} sang SRM Project 3."
+                        """
+                    }
+                }
+            }
+        }
     } 
 
     post {

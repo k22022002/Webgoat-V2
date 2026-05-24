@@ -1,6 +1,6 @@
 {
   "configId": {
-    "id": "814b874e-186f-4e8d-ae04-b19865a2027a"
+    "id": "b19fd538-aace-42f6-ae41-ba32f8b0cb31"
   },
   "scanType": {
     "type": 4,
@@ -32,7 +32,7 @@
   "bridgeConfig": {},
   "buildConfig": {},
   "workingDirectory": {
-    "value": "C:\\Users\\Admin\\Downloads\\Webgoat-V2",
+    "value": "C:\\Users\\admin\\Webgoat-V2",
     "source": {
       "type": 8
     }
