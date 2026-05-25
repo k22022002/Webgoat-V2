@@ -46,20 +46,27 @@ public class SqlInjectionLesson8 implements AssignmentEndpoint {
 
   protected AttackResult injectableQueryConfidentiality(String name, String auth_tan) {
     StringBuilder output = new StringBuilder();
-    String query =
-        "SELECT * FROM employees WHERE last_name = '"
-            + name
-            + "' AND auth_tan = '"
-            + auth_tan
-            + "'";
+    
+    // 1. SỬA LỖI: Dùng câu truy vấn tham số hóa (Parameterized Query)
+    String query = "SELECT * FROM employees WHERE last_name = ? AND auth_tan = ?";
+    
+    // Vẫn cần string query gốc để truyền vào hàm log cho đúng với luồng cũ
+    String logQueryStr = "User attempted query with name: " + name + " and auth_tan: " + auth_tan;
 
     try (Connection connection = dataSource.getConnection()) {
       try {
-        Statement statement =
-            connection.createStatement(
-                ResultSet.TYPE_SCROLL_INSENSITIVE, ResultSet.CONCUR_UPDATABLE);
-        log(connection, query);
-        ResultSet results = statement.executeQuery(query);
+        // 2. SỬA LỖI: Sử dụng PreparedStatement thay vì Statement
+        PreparedStatement statement = connection.prepareStatement(
+            query, ResultSet.TYPE_SCROLL_INSENSITIVE, ResultSet.CONCUR_UPDATABLE);
+        
+        // 3. Set giá trị an toàn cho các tham số
+        statement.setString(1, name);
+        statement.setString(2, auth_tan);
+
+        log(connection, logQueryStr);
+        
+        // 4. Thực thi truy vấn đã prepare
+        ResultSet results = statement.executeQuery();
 
         if (results.getStatement() != null) {
           if (results.first()) {
@@ -128,18 +135,25 @@ public class SqlInjectionLesson8 implements AssignmentEndpoint {
     return (table.toString());
   }
 
+  // SỬA LỖI: Sửa luôn lỗi SQL Injection tiềm ẩn trong hàm log
   public static void log(Connection connection, String action) {
-    action = action.replace('\'', '"');
+    // Không cần hàm replace này nữa nếu dùng PreparedStatement
+    // action = action.replace('\'', '"'); 
+    
     Calendar cal = Calendar.getInstance();
     SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
     String time = sdf.format(cal.getTime());
 
-    String logQuery =
-        "INSERT INTO access_log (time, action) VALUES ('" + time + "', '" + action + "')";
+    String logQuery = "INSERT INTO access_log (time, action) VALUES (?, ?)";
 
     try {
-      Statement statement = connection.createStatement(TYPE_SCROLL_SENSITIVE, CONCUR_UPDATABLE);
-      statement.executeUpdate(logQuery);
+      PreparedStatement statement = connection.prepareStatement(
+          logQuery, TYPE_SCROLL_SENSITIVE, CONCUR_UPDATABLE);
+          
+      statement.setString(1, time);
+      statement.setString(2, action);
+      
+      statement.executeUpdate();
     } catch (SQLException e) {
       System.err.println(e.getMessage());
     }
